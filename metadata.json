@@ -1,0 +1,6 @@
+{
+  "name": "Vedogic — NCERT Books & Solutions",
+  "description": "Clean, distraction-free NCERT textbooks, latest rationalised syllabus notes, and step-by-step solutions for Classes 9, 10, 11, and 12.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
