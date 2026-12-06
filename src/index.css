@@ -6,6 +6,67 @@
     --font-display: 'Outfit', system-ui, -apple-system, sans-serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    --app-canvas: #fafafa;
+    --app-surface: #ffffff;
+    --app-subtle: #f4f4f5;
+    --app-border: #e4e4e7;
+  }
+
+  html.theme-paper {
+    --app-canvas: #f6f1e7;
+    --app-surface: #fdfbf7;
+    --app-subtle: #ede6d8;
+    --app-border: #e2d9c8;
+  }
+
+  html.dark {
+    --app-canvas: #09090b;
+    --app-surface: #18181b;
+    --app-subtle: #27272a;
+    --app-border: #27272a;
+  }
+
+  body {
+    background-color: var(--app-canvas);
+    color: #09090b;
+  }
+
+  html.dark body {
+    background-color: var(--app-canvas);
+    color: #f4f4f5;
+  }
+
+  html.theme-paper .bg-zinc-50,
+  html.theme-paper .bg-stone-50 {
+    background-color: var(--app-canvas);
+  }
+
+  html.theme-paper .bg-white {
+    background-color: var(--app-surface);
+  }
+
+  html.theme-paper .bg-white\/95 {
+    background-color: rgba(253, 251, 247, 0.95);
+  }
+
+  html.theme-paper .bg-zinc-100,
+  html.theme-paper .bg-stone-100 {
+    background-color: var(--app-subtle);
+  }
+
+  html.theme-paper .border-zinc-200,
+  html.theme-paper .border-stone-200 {
+    border-color: var(--app-border);
+  }
+
+  html.dark .bg-zinc-950,
+  html.dark .bg-stone-950 {
+    background-color: var(--app-canvas);
+  }
+
+  html.dark .bg-zinc-900,
+  html.dark .bg-stone-900 {
+    background-color: var(--app-surface);
   }
 
   html {
@@ -63,6 +124,6 @@
   }
   body {
     background: #ffffff !important;
-    color: #09090b !important;
+    color: #1c1917 !important;
   }
 }

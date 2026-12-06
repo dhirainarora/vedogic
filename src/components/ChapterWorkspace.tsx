@@ -1,14 +1,17 @@
 import {
   ArrowLeft,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Eraser,
   Eye,
   GraduationCap,
   HelpCircle,
+  NotebookPen,
   Printer,
   Sigma,
   Star,
@@ -16,9 +19,10 @@ import {
   X,
 } from 'lucide-react';
 import {AnimatePresence, motion} from 'motion/react';
-import React, {useEffect, useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {getNcertExamplesForChapter} from '../data/ncertExamplesByClass';
 import {getTutorialsForChapter} from '../data/tutorialsByClass';
-import type {ChapterData, ClassLevel} from '../types/ncert';
+import type {ChapterData, ClassLevel, StudyTab} from '../types/ncert';
 import {MathText} from './MathText';
 import {NcertBookReader} from './NcertBookReader';
 import {QuestionFigure} from './QuestionFigure';
@@ -28,15 +32,19 @@ interface ChapterWorkspaceProps {
   classLevel: ClassLevel;
   chapter: ChapterData;
   allChapters: ChapterData[];
-  initialTab?: 'tutorials' | 'exercises' | 'concepts';
+  initialTab?: StudyTab;
   initialExerciseId?: string;
+  initialLessonIndex?: number;
   importantKeys: string[];
+  solvedKeys: string[];
   onToggleImportant: (questionId: string) => void;
+  onToggleSolved: (itemKey: string) => void;
   onSelectChapter: (
     chapterNumber: number,
-    tab?: 'tutorials' | 'exercises' | 'concepts',
+    tab?: StudyTab,
     exId?: string,
   ) => void;
+  onTabChange?: (tab: StudyTab, exId?: string) => void;
   onBackToChapters: () => void;
 }
 
@@ -51,18 +59,34 @@ function parseSolutionStep(raw: string): {title?: string; body: string} {
   return {body: raw};
 }
 
+const SCRATCHPAD_SYMBOLS = ['√', 'π', 'θ', '²', '³', '≤', '≥', '≠', '→', '∈', '∪', '∩', '∫', '∑', '∞'];
+
+function normalizeStudyTab(t?: StudyTab): 'tutorials' | 'exercises' | 'concepts' {
+  if (t === 'exercises' || t === 'concepts' || t === 'tutorials') {
+    return t;
+  }
+  return 'tutorials';
+}
+
 export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
   classLevel,
   chapter,
   allChapters,
-  initialTab = 'exercises',
+  initialTab = 'tutorials',
   initialExerciseId,
+  initialLessonIndex = 0,
   importantKeys,
+  solvedKeys,
   onToggleImportant,
+  onToggleSolved,
   onSelectChapter,
+  onTabChange,
   onBackToChapters,
 }) => {
-  const [tab, setTab] = useState<'tutorials' | 'exercises' | 'concepts'>(initialTab);
+  const [tab, setTab] = useState<'tutorials' | 'exercises' | 'concepts'>(() =>
+    normalizeStudyTab(initialTab),
+  );
+  const [tutorialLessonIdx, setTutorialLessonIdx] = useState<number>(initialLessonIndex);
   const [selectedExerciseId, setSelectedExerciseId] = useState<string>(
     initialExerciseId ?? chapter.exercises[0]?.id ?? '',
   );
@@ -80,13 +104,19 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
     exerciseId: string;
     questionNumbers: string[];
   } | null>(null);
-  const [questionFilter, setQuestionFilter] = useState<'all' | 'important'>('all');
+  const [questionFilter, setQuestionFilter] = useState<'all' | 'unsolved' | 'important'>('all');
   const [showFormulaDrawer, setShowFormulaDrawer] = useState(false);
+  const [showScratchpad, setShowScratchpad] = useState(false);
+  const [scratchpadText, setScratchpadText] = useState('');
   const [practiceMode, setPracticeMode] = useState(false);
   const [largeReadingText, setLargeReadingText] = useState(false);
+  const scratchpadRef = useRef<HTMLTextAreaElement>(null);
+
+  const scratchpadStorageKey = `vedogic_scratchpad_${classLevel}_${chapter.number}`;
 
   useEffect(() => {
-    setTab(initialTab);
+    setTab(normalizeStudyTab(initialTab));
+    setTutorialLessonIdx(initialLessonIndex);
     setSelectedExerciseId(initialExerciseId ?? chapter.exercises[0]?.id ?? '');
     setExpandedSolutions({});
     setRevealedStepsByQuestion({});
@@ -95,14 +125,62 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
     setActiveSubPartByQuestion({});
     setFocusedTutorialFilter(null);
     setQuestionFilter('all');
-  }, [classLevel, chapter, initialTab, initialExerciseId]);
+  }, [classLevel, chapter, initialTab, initialExerciseId, initialLessonIndex]);
+
+  useEffect(() => {
+    try {
+      setScratchpadText(localStorage.getItem(scratchpadStorageKey) ?? '');
+    } catch {
+      setScratchpadText('');
+    }
+  }, [scratchpadStorageKey]);
+
+  const handleUpdateScratchpad = (val: string) => {
+    setScratchpadText(val);
+    try {
+      localStorage.setItem(scratchpadStorageKey, val);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleInsertSymbol = (sym: string) => {
+    const ta = scratchpadRef.current;
+    if (!ta) {
+      handleUpdateScratchpad(scratchpadText + sym);
+      return;
+    }
+    const start = ta.selectionStart ?? scratchpadText.length;
+    const end = ta.selectionEnd ?? scratchpadText.length;
+    const next = scratchpadText.slice(0, start) + sym + scratchpadText.slice(end);
+    handleUpdateScratchpad(next);
+    requestAnimationFrame(() => {
+      ta.focus();
+      ta.setSelectionRange(start + sym.length, start + sym.length);
+    });
+  };
+
+  const switchStudyTab = (
+    nextTab: 'tutorials' | 'exercises' | 'concepts',
+    exId?: string,
+  ) => {
+    setTab(nextTab);
+    if (exId) setSelectedExerciseId(exId);
+    onTabChange?.(nextTab, exId);
+  };
 
   const chapterTutorials = useMemo(
     () => getTutorialsForChapter(classLevel, chapter),
     [classLevel, chapter],
   );
 
+  const chapterExamples = useMemo(
+    () => getNcertExamplesForChapter(classLevel, chapter),
+    [classLevel, chapter],
+  );
+
   const toScopedKey = (qId: string) => `${classLevel}:${qId}`;
+  const toSolvedQKey = (qId: string) => `${classLevel}:q:${qId}`;
 
   const activeExerciseIndex = useMemo(() => {
     const idx = chapter.exercises.findIndex((ex) => ex.id === selectedExerciseId);
@@ -115,6 +193,14 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
     activeExerciseIndex < chapter.exercises.length - 1
       ? chapter.exercises[activeExerciseIndex + 1]
       : null;
+
+  const relatedTutorialIndex = useMemo(() => {
+    if (!activeExercise) return 0;
+    const found = chapterTutorials.findIndex((tut) =>
+      tut.solvableTargets.some((t) => t.exerciseId === activeExercise.id),
+    );
+    return found >= 0 ? found : 0;
+  }, [activeExercise, chapterTutorials]);
 
   const isTutorialScopeActive = Boolean(
     focusedTutorialFilter &&
@@ -135,8 +221,29 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
     if (questionFilter === 'important') {
       return list.filter((q) => importantKeys.includes(toScopedKey(q.id)));
     }
+    if (questionFilter === 'unsolved') {
+      return list.filter((q) => !solvedKeys.includes(toSolvedQKey(q.id)));
+    }
     return list;
-  }, [activeExercise, isTutorialScopeActive, focusedTutorialFilter, questionFilter, importantKeys, classLevel]);
+  }, [
+    activeExercise,
+    isTutorialScopeActive,
+    focusedTutorialFilter,
+    questionFilter,
+    importantKeys,
+    solvedKeys,
+    classLevel,
+  ]);
+
+  const chapterMastery = useMemo(() => {
+    const total = chapter.exercises.reduce((s, e) => s + e.questions.length, 0);
+    const solved = chapter.exercises.reduce(
+      (s, e) => s + e.questions.filter((q) => solvedKeys.includes(toSolvedQKey(q.id))).length,
+      0,
+    );
+    const percent = total > 0 ? Math.round((solved / total) * 100) : 0;
+    return {total, solved, percent};
+  }, [chapter.exercises, solvedKeys, classLevel]);
 
   const exerciseImportantCount = useMemo(() => {
     if (!activeExercise) return 0;
@@ -174,8 +281,7 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
   };
 
   const handleJumpToSolution = (exerciseId: string, questionId?: string) => {
-    setTab('exercises');
-    setSelectedExerciseId(exerciseId);
+    switchStudyTab('exercises', exerciseId);
     setFocusedTutorialFilter(null);
     setQuestionFilter('all');
     if (questionId) {
@@ -189,6 +295,16 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
     } else {
       window.scrollTo({top: 0, behavior: 'smooth'});
     }
+  };
+
+  const handleQuickJumpQuestion = (qId: string) => {
+    setExpandedSolutions((prev) => ({...prev, [qId]: true}));
+    setTimeout(() => {
+      const el = document.getElementById(`question-${qId}`);
+      if (el) {
+        el.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
+    }, 30);
   };
 
   const prevChapter = allChapters.find((c) => c.number === chapter.number - 1);
@@ -232,25 +348,25 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
             </select>
           </div>
 
-          {/* Unified Chapter Outline */}
+          {/* Unified Chapter Outline (Matching Screenshot 4) */}
           <nav
             aria-label="Chapter outline"
             className="space-y-1 border-t border-zinc-200 pt-4 dark:border-zinc-800"
           >
-            <div className="mb-2 text-[11px] font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+            <div className="mb-2 px-2.5 text-[11px] font-medium uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
               Study Mode
             </div>
 
             <button
               type="button"
               onClick={() => {
-                setTab('tutorials');
+                switchStudyTab('tutorials');
                 setFocusedTutorialFilter(null);
                 window.scrollTo({top: 0, behavior: 'smooth'});
               }}
               className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors ${
                 tab === 'tutorials'
-                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                  ? 'bg-blue-50 text-blue-700 font-semibold dark:bg-blue-950/60 dark:text-blue-300'
                   : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900'
               }`}
             >
@@ -258,7 +374,7 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
                 <GraduationCap className="h-3.5 w-3.5 shrink-0" />
                 <span>Tutorials</span>
               </span>
-              <span className="font-mono text-[11px] tabular-nums opacity-70">
+              <span className="font-mono text-[11px] tabular-nums opacity-75">
                 {chapterTutorials.length}
               </span>
             </button>
@@ -266,13 +382,35 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => {
-                setTab('concepts');
+                switchStudyTab('exercises', activeExercise?.id);
+                setFocusedTutorialFilter(null);
+                window.scrollTo({top: 0, behavior: 'smooth'});
+              }}
+              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors ${
+                tab === 'exercises'
+                  ? 'bg-blue-50 text-blue-700 font-semibold dark:bg-blue-950/60 dark:text-blue-300'
+                  : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>Exercise Solutions</span>
+              </span>
+              <span className="font-mono text-[11px] tabular-nums opacity-75">
+                {chapter.exercises.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                switchStudyTab('concepts');
                 setFocusedTutorialFilter(null);
                 window.scrollTo({top: 0, behavior: 'smooth'});
               }}
               className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors ${
                 tab === 'concepts'
-                  ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                  ? 'bg-blue-50 text-blue-700 font-semibold dark:bg-blue-950/60 dark:text-blue-300'
                   : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900'
               }`}
             >
@@ -280,7 +418,57 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
               <span>NCERT Textbook</span>
             </button>
 
-            <div className="pt-2.5 text-[11px] font-medium uppercase tracking-wider text-zinc-400 dark:text-zinc-500 px-2.5">
+            <button
+              type="button"
+              onClick={() =>
+                setShowFormulaDrawer((s) => {
+                  const next = !s;
+                  if (next) window.scrollTo({top: 0, behavior: 'smooth'});
+                  return next;
+                })
+              }
+              aria-pressed={showFormulaDrawer}
+              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors ${
+                showFormulaDrawer
+                  ? 'bg-blue-50 text-blue-700 font-semibold dark:bg-blue-950/60 dark:text-blue-300'
+                  : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2">
+                <Sigma className="h-3.5 w-3.5 shrink-0" />
+                <span>Formula Sheet</span>
+              </span>
+              <span className="font-mono text-[11px] tabular-nums opacity-75">
+                {chapter.formulas.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setShowScratchpad((s) => {
+                  const next = !s;
+                  if (next) window.scrollTo({top: 0, behavior: 'smooth'});
+                  return next;
+                })
+              }
+              aria-pressed={showScratchpad}
+              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors ${
+                showScratchpad
+                  ? 'bg-blue-50 text-blue-700 font-semibold dark:bg-blue-950/60 dark:text-blue-300'
+                  : 'text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2">
+                <NotebookPen className="h-3.5 w-3.5 shrink-0" />
+                <span>Chapter Notes</span>
+              </span>
+              <span className="font-mono text-[11px] opacity-75">
+                {scratchpadText.trim().length > 0 ? 'Saved' : 'Empty'}
+              </span>
+            </button>
+
+            <div className="pt-3 px-2.5 text-[11px] font-medium uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
               Exercises
             </div>
 
@@ -291,20 +479,19 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
                   key={ex.id}
                   type="button"
                   onClick={() => {
-                    setTab('exercises');
-                    setSelectedExerciseId(ex.id);
+                    switchStudyTab('exercises', ex.id);
                     setFocusedTutorialFilter(null);
                     setQuestionFilter('all');
                     window.scrollTo({top: 0, behavior: 'smooth'});
                   }}
-                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${
+                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
                     active
-                      ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                      : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100'
+                      ? 'bg-blue-50 font-semibold text-blue-600 dark:bg-blue-950/60 dark:text-blue-300'
+                      : 'font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100'
                   }`}
                 >
                   <span className="truncate">{ex.label}</span>
-                  <span className="font-mono text-[11px] tabular-nums opacity-70">
+                  <span className="font-mono text-[11px] tabular-nums opacity-75">
                     {ex.questions.length} Qs
                   </span>
                 </button>
@@ -312,23 +499,20 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
             })}
           </nav>
 
-          {/* Formula Quick-Sheet Trigger */}
-          <div className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
-            <button
-              type="button"
-              onClick={() => setShowFormulaDrawer((s) => !s)}
-              className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
-                showFormulaDrawer
-                  ? 'border-blue-600 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/50 dark:text-blue-300'
-                  : 'border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800'
-              }`}
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <Sigma className="h-3.5 w-3.5" />
-                Formula Sheet
+          {/* Chapter Mastery Progress Card (Matching Screenshot 4) */}
+          <div className="rounded-xl border border-zinc-200 bg-white p-3.5 dark:border-zinc-800 dark:bg-zinc-900">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-zinc-600 dark:text-zinc-400">Chapter Mastery</span>
+              <span className="font-mono font-semibold tabular-nums text-zinc-950 dark:text-zinc-100">
+                {chapterMastery.solved}/{chapterMastery.total} ({chapterMastery.percent}%)
               </span>
-              <span className="font-mono text-[11px] text-zinc-400">{chapter.formulas.length}</span>
-            </button>
+            </div>
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+              <div
+                className="h-full rounded-full bg-blue-600 transition-all"
+                style={{width: `${chapterMastery.percent}%`}}
+              />
+            </div>
           </div>
         </aside>
 
@@ -373,7 +557,7 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
             </h1>
 
             <p className="mt-2.5 max-w-3xl text-[15px] leading-relaxed text-zinc-600 dark:text-zinc-400">
-              {chapter.summary}
+              <MathText text={chapter.summary} />
             </p>
 
             <p className="mt-3 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
@@ -383,66 +567,128 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
               <MathText text={chapter.rationalisationNote} />
             </p>
 
-            {/* Mobile Mode Switcher */}
-            <div className="no-print mt-4 flex lg:hidden items-center gap-1.5 overflow-x-auto pb-1">
+            {/* Compact Single-Row Study Mode Switcher */}
+            <div
+              role="tablist"
+              aria-label="Choose how to study this chapter"
+              className="no-print mt-5 inline-flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200 bg-white p-1 dark:border-zinc-800 dark:bg-zinc-900"
+            >
               <button
                 type="button"
+                role="tab"
+                aria-selected={tab === 'tutorials'}
                 onClick={() => {
-                  setTab('tutorials');
+                  switchStudyTab('tutorials');
                   setFocusedTutorialFilter(null);
                 }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   tab === 'tutorials'
-                    ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                    : 'border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'
                 }`}
               >
-                Tutorials ({chapterTutorials.length})
+                <GraduationCap className="h-3.5 w-3.5 shrink-0" />
+                <span>Tutorials ({chapterTutorials.length})</span>
               </button>
+
               <button
                 type="button"
+                role="tab"
+                aria-selected={tab === 'exercises'}
                 onClick={() => {
-                  setTab('concepts');
+                  switchStudyTab('exercises', activeExercise?.id);
                   setFocusedTutorialFilter(null);
                 }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                  tab === 'concepts'
-                    ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
-                    : 'border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300'
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  tab === 'exercises'
+                    ? 'bg-zinc-950 text-white dark:bg-zinc-100 dark:text-zinc-950'
+                    : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'
                 }`}
               >
-                NCERT Textbook
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Exercise Solutions ({chapter.exercises.reduce((s, e) => s + e.questions.length, 0)})
+                </span>
               </button>
-              {chapter.exercises.map((ex) => {
-                const active = tab === 'exercises' && ex.id === activeExercise?.id;
-                return (
-                  <button
-                    key={ex.id}
-                    type="button"
-                    onClick={() => {
-                      setTab('exercises');
-                      setSelectedExerciseId(ex.id);
-                      setFocusedTutorialFilter(null);
-                      setQuestionFilter('all');
-                    }}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
-                      active
-                        ? 'bg-blue-600 text-white'
-                        : 'border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300'
-                    }`}
-                  >
-                    {ex.label}
-                  </button>
-                );
-              })}
+
               <button
                 type="button"
-                onClick={() => setShowFormulaDrawer((s) => !s)}
-                className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 whitespace-nowrap shrink-0 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300"
+                role="tab"
+                aria-selected={tab === 'concepts'}
+                onClick={() => {
+                  switchStudyTab('concepts');
+                  setFocusedTutorialFilter(null);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  tab === 'concepts'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'
+                }`}
               >
-                Formulas
+                <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                <span>NCERT Textbook</span>
+              </button>
+
+              <span
+                aria-hidden="true"
+                className="mx-0.5 hidden h-4 w-px bg-zinc-200 sm:block dark:bg-zinc-800"
+              />
+
+              <button
+                type="button"
+                aria-pressed={showFormulaDrawer}
+                onClick={() => setShowFormulaDrawer((s) => !s)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  showFormulaDrawer
+                    ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300'
+                    : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'
+                }`}
+              >
+                <Sigma className="h-3.5 w-3.5 shrink-0" />
+                <span>Formula Sheet ({chapter.formulas.length})</span>
+              </button>
+
+              <button
+                type="button"
+                aria-pressed={showScratchpad}
+                onClick={() => setShowScratchpad((s) => !s)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  showScratchpad
+                    ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/70 dark:text-blue-300'
+                    : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'
+                }`}
+              >
+                <NotebookPen className="h-3.5 w-3.5 shrink-0" />
+                <span>Chapter Notes</span>
               </button>
             </div>
+
+            {/* Mobile Exercise Switcher Bar */}
+            {chapter.exercises.length > 0 && (
+              <div className="no-print mt-3 flex lg:hidden items-center gap-1.5 overflow-x-auto pb-1">
+                {chapter.exercises.map((ex) => {
+                  const active = tab === 'exercises' && ex.id === activeExercise?.id;
+                  return (
+                    <button
+                      key={ex.id}
+                      type="button"
+                      onClick={() => {
+                        switchStudyTab('exercises', ex.id);
+                        setFocusedTutorialFilter(null);
+                        setQuestionFilter('all');
+                      }}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                        active
+                          ? 'bg-blue-600 text-white'
+                          : 'border border-zinc-200 bg-white text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300'
+                      }`}
+                    >
+                      {ex.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </header>
 
           {/* Collapsible Formula Quick-Sheet */}
@@ -479,21 +725,79 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
             </aside>
           )}
 
-          {/* EXERCISES & STEP-BY-STEP SOLUTIONS VIEW */}
+          {/* Collapsible Rough Work Scratchpad */}
+          {showScratchpad && (
+            <aside className="no-print mt-5 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3 dark:border-zinc-800">
+                <div>
+                  <h2 className="font-display text-sm font-semibold text-zinc-950 dark:text-zinc-50">
+                    Rough Work Scratchpad · Chapter {chapter.number}
+                  </h2>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Jot intermediate equations or notes here—saved automatically on this device.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {scratchpadText.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateScratchpad('')}
+                      className="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-600 hover:text-zinc-950 dark:border-zinc-700 dark:text-zinc-300"
+                    >
+                      <Eraser className="h-3 w-3" />
+                      Clear
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowScratchpad(false)}
+                    aria-label="Close scratchpad"
+                    className="rounded-md p-1 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-1">
+                {SCRATCHPAD_SYMBOLS.map((sym) => (
+                  <button
+                    key={sym}
+                    type="button"
+                    onClick={() => handleInsertSymbol(sym)}
+                    className="inline-flex h-7 min-w-[1.85rem] items-center justify-center rounded border border-zinc-200 bg-zinc-50 px-1.5 font-mono text-xs text-zinc-800 hover:border-blue-500 hover:text-blue-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+                  >
+                    {sym}
+                  </button>
+                ))}
+              </div>
+
+              <textarea
+                ref={scratchpadRef}
+                value={scratchpadText}
+                onChange={(e) => handleUpdateScratchpad(e.target.value)}
+                rows={4}
+                placeholder="Write rough steps, substitutions, or reminders..."
+                className="mt-2.5 w-full rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 font-mono text-xs sm:text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-blue-600 focus:bg-white focus:outline-none dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-100 dark:focus:bg-zinc-950"
+              />
+            </aside>
+          )}
+
+          {/* EXERCISES & STEP-BY-STEP SOLUTIONS VIEW (BYJU'S + TEACHOO INSPIRED) */}
           {tab === 'exercises' && activeExercise && (
             <div className="mt-6">
-              {/* Exercise Header & Clean Controls */}
-              <div className="flex flex-col gap-4 border-b border-zinc-200 pb-4 sm:flex-row sm:items-end sm:justify-between dark:border-zinc-800">
+              {/* Exercise Header & Clean Controls (Matching Screenshot 4) */}
+              <div className="flex flex-col gap-4 border-b border-zinc-200 pb-4 xl:flex-row xl:items-start xl:justify-between dark:border-zinc-800">
                 <div>
                   <h2 className="font-display text-xl font-bold text-zinc-950 dark:text-zinc-50">
                     {activeExercise.title}
                   </h2>
-                  <p className="mt-0.5 text-sm text-zinc-600 dark:text-zinc-400">
-                    {activeExercise.topicSummary}
+                  <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">
+                    All {activeExercise.questions.length} Questions: {activeExercise.topicSummary}
                   </p>
                 </div>
 
-                {/* Minimal Reader Controls */}
+                {/* Minimal Reader & Study Controls */}
                 <div className="no-print flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -513,6 +817,7 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
                     {(
                       [
                         ['all', 'All'],
+                        ['unsolved', 'Unsolved'],
                         [
                           'important',
                           exerciseImportantCount > 0
@@ -527,7 +832,7 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
                         onClick={() => setQuestionFilter(key)}
                         className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                           questionFilter === key
-                            ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
+                            ? 'bg-zinc-950 text-white dark:bg-zinc-100 dark:text-zinc-900'
                             : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'
                         }`}
                       >
@@ -551,7 +856,7 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
                     onClick={() => setLargeReadingText((v) => !v)}
                     aria-label="Toggle reading text size"
                     title="Comfort text size"
-                    className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors ${
+                    className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
                       largeReadingText
                         ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
                         : 'border-zinc-200 bg-white text-zinc-600 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400'
@@ -566,10 +871,60 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
                     onClick={() => window.print()}
                     aria-label="Print exercise"
                     title="Print"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
                   >
                     <Printer className="h-3.5 w-3.5" />
                   </button>
+                </div>
+              </div>
+
+              {/* Teachoo-Style Quick Question-Jump Strip + Tutorial Helper Link */}
+              <div className="no-print mt-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                {visibleQuestions.length > 1 ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                      Quick Jump:
+                    </span>
+                    {visibleQuestions.map((q) => {
+                      const isDone = solvedKeys.includes(toSolvedQKey(q.id));
+                      const isImp = importantKeys.includes(toScopedKey(q.id));
+                      return (
+                        <button
+                          key={`jump-${q.id}`}
+                          type="button"
+                          onClick={() => handleQuickJumpQuestion(q.id)}
+                          className={`inline-flex h-7 min-w-[2.1rem] items-center justify-center gap-1 rounded-md border px-2 font-mono text-xs font-medium transition-colors ${
+                            isDone
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                              : 'border-zinc-200 bg-white text-zinc-700 hover:border-blue-500 hover:text-blue-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300'
+                          }`}
+                        >
+                          <span>Q{q.number}</span>
+                          {isImp && <Star className="h-2.5 w-2.5 text-amber-500 fill-amber-500" />}
+                          {isDone && <Check className="h-2.5 w-2.5" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div />
+                )}
+
+                <div className="flex flex-wrap items-center gap-3 shrink-0 pt-0.5">
+                  {chapterTutorials.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTutorialLessonIdx(relatedTutorialIndex);
+                        switchStudyTab('tutorials');
+                        window.scrollTo({top: 0, behavior: 'smooth'});
+                      }}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:underline dark:text-blue-400 whitespace-nowrap"
+                    >
+                      <GraduationCap className="h-3.5 w-3.5" />
+                      Learn in Tutorial
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -587,7 +942,7 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setTab('tutorials');
+                        switchStudyTab('tutorials');
                         setFocusedTutorialFilter(null);
                         window.scrollTo({top: 0, behavior: 'smooth'});
                       }}
@@ -610,13 +965,18 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
               <div className="mt-5 space-y-4">
                 {visibleQuestions.length === 0 ? (
                   <div className="rounded-xl border border-zinc-200 bg-white px-6 py-12 text-center text-sm text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
-                    No questions marked as important in this exercise yet. Click "Mark Important" on any question to save it here.
+                    {questionFilter === 'important'
+                      ? 'No questions marked as important in this exercise yet. Click "Mark Important" on any question to save it here.'
+                      : questionFilter === 'unsolved'
+                      ? 'All questions in this exercise are marked solved.'
+                      : 'No questions found in this exercise.'}
                   </div>
                 ) : (
                   visibleQuestions.map((q) => {
                     const isSolvedOpen = Boolean(expandedSolutions[q.id]);
                     const isHintOpen = Boolean(expandedHints[q.id]);
                     const isImportant = importantKeys.includes(toScopedKey(q.id));
+                    const isSolvedDone = solvedKeys.includes(toSolvedQKey(q.id));
                     const methodChoice = activeMethodByQuestion[q.id] ?? 'primary';
                     const hasAlternate = Boolean(q.alternateSolution);
                     const displayedSteps =
@@ -672,7 +1032,21 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
                             </div>
                           </div>
 
-                          <div className="no-print flex items-center shrink-0 sm:ml-3">
+                          <div className="no-print flex items-center gap-2 shrink-0 sm:ml-3">
+                            <button
+                              type="button"
+                              onClick={() => onToggleSolved(`q:${q.id}`)}
+                              aria-pressed={isSolvedDone}
+                              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                                isSolvedDone
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                  : 'border-zinc-200 bg-white text-zinc-600 hover:border-emerald-300 hover:text-emerald-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300'
+                              }`}
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              {isSolvedDone ? 'Solved' : 'Mark Solved'}
+                            </button>
+
                             <button
                               type="button"
                               onClick={() => onToggleImportant(q.id)}
@@ -1068,7 +1442,7 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
                                       </div>
                                     )}
 
-                                    {(q.given || q.formulaUsed) && methodChoice === 'primary' && (
+                                    {(q.given || q.formulaUsed || q.hint) && methodChoice === 'primary' && (
                                       <div className="mb-4 space-y-2 rounded-lg bg-zinc-50 px-4 py-3.5 text-sm text-zinc-700 dark:bg-zinc-950/60 dark:text-zinc-300">
                                         {q.given && (
                                           <div>
@@ -1084,6 +1458,14 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
                                               Formula Used:{' '}
                                             </span>
                                             <MathText text={q.formulaUsed} />
+                                          </div>
+                                        )}
+                                        {!q.given && !q.formulaUsed && q.hint && (
+                                          <div>
+                                            <span className="font-semibold text-blue-700 dark:text-blue-400">
+                                              Concept Clue:{' '}
+                                            </span>
+                                            <MathText text={q.hint} />
                                           </div>
                                         )}
                                       </div>
@@ -1185,7 +1567,7 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setSelectedExerciseId(prevExercise.id);
+                        switchStudyTab('exercises', prevExercise.id);
                         setQuestionFilter('all');
                         window.scrollTo({top: 0, behavior: 'smooth'});
                       }}
@@ -1201,7 +1583,7 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        setSelectedExerciseId(nextExercise.id);
+                        switchStudyTab('exercises', nextExercise.id);
                         setQuestionFilter('all');
                         window.scrollTo({top: 0, behavior: 'smooth'});
                       }}
@@ -1224,7 +1606,12 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
               classLevel={classLevel}
               chapter={chapter}
               tutorials={chapterTutorials}
+              examples={chapterExamples}
+              initialLessonIndex={tutorialLessonIdx}
+              solvedKeys={solvedKeys}
               largeReadingText={largeReadingText}
+              onLessonChange={(idx) => setTutorialLessonIdx(idx)}
+              onToggleSolved={onToggleSolved}
               onPracticeTarget={(tutorialTitle, target, questionId) => {
                 setFocusedTutorialFilter(
                   questionId
@@ -1235,8 +1622,7 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
                         questionNumbers: target.questionNumbers,
                       },
                 );
-                setTab('exercises');
-                setSelectedExerciseId(target.exerciseId);
+                switchStudyTab('exercises', target.exerciseId);
                 setQuestionFilter('all');
                 if (questionId) {
                   setTimeout(() => {
@@ -1251,8 +1637,7 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
               }}
               onOpenFullExercises={() => {
                 setFocusedTutorialFilter(null);
-                setTab('exercises');
-                setSelectedExerciseId(chapter.exercises[0]?.id ?? '');
+                switchStudyTab('exercises', chapter.exercises[0]?.id ?? '');
                 setQuestionFilter('all');
                 window.scrollTo({top: 0, behavior: 'smooth'});
               }}
@@ -1266,7 +1651,6 @@ export const ChapterWorkspace: React.FC<ChapterWorkspaceProps> = ({
               chapter={chapter}
               importantKeys={importantKeys}
               largeReadingText={largeReadingText}
-              onToggleLargeReadingText={() => setLargeReadingText((v) => !v)}
               onToggleImportant={onToggleImportant}
               onJumpToSolution={handleJumpToSolution}
             />

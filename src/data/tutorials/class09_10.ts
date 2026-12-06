@@ -1,4 +1,8 @@
-import type {TutorialQuickCheck, TutorialTarget, TutorialWalkthrough} from '../../types/ncert';
+import type {
+  TutorialQuickCheck,
+  TutorialTarget,
+  TutorialWalkthrough,
+} from '../../types/ncert';
 
 export interface TutorialBlueprint {
   title: string;

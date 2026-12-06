@@ -108,6 +108,10 @@ export interface ConceptTable {
 export interface ConceptExample {
   label?: string;
   prompt: string;
+  given?: string;
+  formulaUsed?: string;
+  steps?: string[];
+  answer?: string;
   solution: string;
 }
 
@@ -124,6 +128,10 @@ export interface FormulaQuickRef {
   name: string;
   expression: string;
 }
+
+export type StudyTab = 'tutorials' | 'examples' | 'exercises' | 'concepts';
+
+export type ThemeMode = 'light' | 'paper' | 'dark';
 
 export interface TutorialTarget {
   exerciseId: string;
@@ -145,6 +153,17 @@ export interface TutorialWalkthrough {
   answer: string;
 }
 
+export interface TutorialPattern {
+  whenYouSee: string;
+  doThis: string;
+}
+
+export interface TutorialQuestionType {
+  pattern: string;
+  clue: string;
+  strategy: string;
+}
+
 export interface TutorialModule {
   id: string;
   title: string;
@@ -155,6 +174,24 @@ export interface TutorialModule {
   quickCheck: TutorialQuickCheck;
   includeVisualizer?: boolean;
   solvableTargets: TutorialTarget[];
+  questionTypes?: TutorialQuestionType[];
+  checklist?: string[];
+}
+
+export interface NcertExampleItem {
+  id: string;
+  number: string;
+  topic: string;
+  difficulty: 'Foundation' | 'Standard' | 'Exam Favorite';
+  question: string;
+  given?: string;
+  toFind?: string;
+  formulaUsed?: string;
+  steps: string[];
+  answer: string;
+  keyTakeaway: string;
+  alternateMethod?: AlternateSolution;
+  tutorialIndex?: number;
 }
 
 export interface ChapterData {

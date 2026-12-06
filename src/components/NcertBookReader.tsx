@@ -10,38 +10,47 @@ import {
   Printer,
   SlidersHorizontal,
   Star,
-  Type,
 } from 'lucide-react';
 import React, {useEffect, useMemo, useState} from 'react';
 import {getOfficialNcertBookInfo} from '../data/ncertBookUrls';
+import {getNcertExamplesForChapter} from '../data/ncertExamplesByClass';
 import type {ChapterData, ClassLevel} from '../types/ncert';
 import {InteractiveVisualizer} from './InteractiveVisualizer';
 import {MathText} from './MathText';
 import {QuestionFigure} from './QuestionFigure';
+
+export type BookViewMode = 'pages' | 'pdf';
 
 interface NcertBookReaderProps {
   classLevel: ClassLevel;
   chapter: ChapterData;
   importantKeys: string[];
   largeReadingText: boolean;
-  onToggleLargeReadingText: () => void;
+  viewMode?: BookViewMode;
+  onViewModeChange?: (mode: BookViewMode) => void;
   onToggleImportant: (questionId: string) => void;
   onJumpToSolution: (exerciseId: string, questionId?: string) => void;
+  onOpenExamples?: () => void;
 }
-
-type BookViewMode = 'pages' | 'pdf';
 
 export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
   classLevel,
   chapter,
   importantKeys,
   largeReadingText,
-  onToggleLargeReadingText,
+  viewMode: controlledViewMode,
+  onViewModeChange,
   onToggleImportant,
   onJumpToSolution,
+  onOpenExamples,
 }) => {
-  const [viewMode, setViewMode] = useState<BookViewMode>('pages');
-  // 'all' shows the complete chapter continuously; a number index shows a single book page
+  const [internalViewMode, setInternalViewMode] = useState<BookViewMode>('pages');
+  const viewMode = controlledViewMode ?? internalViewMode;
+  const setViewMode = (mode: BookViewMode) => {
+    setInternalViewMode(mode);
+    onViewModeChange?.(mode);
+  };
+
   const [selectedPageIndex, setSelectedPageIndex] = useState<'all' | number>('all');
   const [revealedBookAnswers, setRevealedBookAnswers] = useState<Record<string, boolean>>({});
   const [hiddenExampleSolutions, setHiddenExampleSolutions] = useState<Record<string, boolean>>({});
@@ -55,6 +64,11 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
   const bookInfo = useMemo(
     () => getOfficialNcertBookInfo(classLevel, chapter.number),
     [classLevel, chapter.number],
+  );
+
+  const chapterNcertExamples = useMemo(
+    () => getNcertExamplesForChapter(classLevel, chapter),
+    [classLevel, chapter],
   );
 
   const bookPages = useMemo(() => {
@@ -104,18 +118,15 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
     : 'text-[15px] leading-[1.7]';
 
   const toScopedKey = (qId: string) => `${classLevel}:${qId}`;
-
   const showPage = (idx: number) => selectedPageIndex === 'all' || selectedPageIndex === idx;
-
   const isSinglePage = typeof selectedPageIndex === 'number';
   const currentNumericPage = isSinglePage ? selectedPageIndex : 0;
 
   return (
-    <div className="mt-6 space-y-5">
+    <div className="space-y-5">
       {/* Unified Textbook Reader Toolbar */}
       <div className="no-print rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          {/* Reader Mode Toggle: Book Pages vs Official NCERT PDF */}
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-0.5 rounded-lg bg-zinc-100 p-0.5 dark:bg-zinc-800">
               <button
@@ -148,15 +159,14 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
               <a
                 href="#visual-concept-anchor"
                 onClick={() => setSelectedPageIndex('all')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-xs font-medium text-blue-700 transition-colors hover:bg-blue-100 dark:border-blue-900/70 dark:bg-blue-950/50 dark:text-blue-300 whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 whitespace-nowrap shrink-0"
               >
-                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <SlidersHorizontal className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
                 Interactive Visual
               </a>
             )}
           </div>
 
-          {/* Right Utility Controls + Direct Official NCERT Link */}
           <div className="flex flex-wrap items-center gap-2">
             <a
               href={bookInfo.chapterPdfUrl}
@@ -170,23 +180,9 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
 
             <button
               type="button"
-              onClick={onToggleLargeReadingText}
-              aria-label="Toggle reading text size"
-              className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors ${
-                largeReadingText
-                  ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
-                  : 'border-zinc-200 bg-white text-zinc-600 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400'
-              }`}
-            >
-              <Type className="h-3.5 w-3.5" />
-              {largeReadingText ? 'A+' : 'Aa'}
-            </button>
-
-            <button
-              type="button"
               onClick={() => window.print()}
               aria-label="Print NCERT book pages"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-600 hover:text-zinc-950 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
             >
               <Printer className="h-3.5 w-3.5" />
             </button>
@@ -215,7 +211,7 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
                 onClick={() => setSelectedPageIndex(idx)}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   selectedPageIndex === idx
-                    ? 'bg-blue-600 text-white'
+                    ? 'bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900'
                     : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700'
                 }`}
               >
@@ -231,7 +227,7 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
         <section className="rounded-xl border border-zinc-200 bg-white p-5 sm:p-6 dark:border-zinc-800 dark:bg-zinc-900 space-y-5">
           <div className="flex flex-col gap-4 border-b border-zinc-200 pb-5 sm:flex-row sm:items-start sm:justify-between dark:border-zinc-800">
             <div>
-              <div className="font-mono text-xs font-semibold text-blue-600 dark:text-blue-400">
+              <div className="font-mono text-xs font-semibold text-zinc-500 dark:text-zinc-400">
                 {bookInfo.bookTitle} · Code: {bookInfo.bookCode}
               </div>
               <h2 className="mt-1 font-display text-xl font-bold text-zinc-950 dark:text-zinc-50">
@@ -247,7 +243,7 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
                 href={bookInfo.chapterPdfUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-700 whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 whitespace-nowrap"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
                 Open Chapter PDF
@@ -278,7 +274,7 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
               href={bookInfo.chapterPdfUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="font-semibold text-blue-600 underline hover:text-blue-700 dark:text-blue-400"
+              className="font-semibold text-zinc-900 underline hover:text-emerald-700 dark:text-zinc-200"
             >
               Open Chapter PDF
             </a>{' '}
@@ -286,7 +282,7 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('pages')}
-              className="font-semibold text-blue-600 underline hover:text-blue-700 dark:text-blue-400"
+              className="font-semibold text-zinc-900 underline hover:text-emerald-700 dark:text-zinc-200"
             >
               NCERT Book Pages
             </button>{' '}
@@ -303,13 +299,12 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
         </section>
       )}
 
-      {/* BOOK PAGES VIEW (THEORY -> VISUAL LAB -> ALL EXERCISE PAGES -> ANSWERS KEY) */}
+      {/* BOOK PAGES VIEW */}
       {viewMode === 'pages' && (
         <div className="space-y-6">
           {/* PAGE 1: THEORY, THEOREMS, TABLES & SOLVED NCERT EXAMPLES */}
           {showPage(0) && (
             <article className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-              {/* Textbook Running Folio */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 px-5 py-3 text-[11px] font-mono uppercase tracking-wider text-zinc-500 sm:px-7 dark:border-zinc-800 dark:text-zinc-400">
                 <span>Mathematics · Class {classLevel}</span>
                 <span>
@@ -327,7 +322,7 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
                       id={`sec-${chapter.number}-${idx + 1}`}
                       className="scroll-mt-20 p-5 sm:p-7"
                     >
-                      <div className="font-mono text-xs font-semibold tabular-nums text-blue-600 dark:text-blue-400">
+                      <div className="font-mono text-xs font-semibold tabular-nums text-zinc-500 dark:text-zinc-400">
                         {chapter.number}.{idx + 1}
                       </div>
                       <h2 className="mt-1 font-display text-xl font-bold text-zinc-950 dark:text-zinc-50">
@@ -338,8 +333,8 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
                       </p>
 
                       {concept.formula && (
-                        <div className="mt-5 rounded-lg border border-blue-200/70 bg-blue-50/40 px-5 py-3.5 text-zinc-950 dark:border-blue-900/50 dark:bg-blue-950/30 dark:text-zinc-100">
-                          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-400">
+                        <div className="mt-5 rounded-lg border border-zinc-200 bg-zinc-50 px-5 py-3.5 text-zinc-950 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-100">
+                          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                             Key Theorem / Result
                           </div>
                           <MathText text={concept.formula} block />
@@ -387,7 +382,7 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
                                 className="rounded-lg border border-zinc-200 bg-zinc-50/80 p-4 sm:p-5 dark:border-zinc-800 dark:bg-zinc-950/60"
                               >
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="text-xs font-semibold text-blue-700 dark:text-blue-400">
+                                  <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
                                     {ex.label ?? `Example ${idx + 1}.${exIdx + 1}`}
                                   </span>
                                   <button
@@ -424,6 +419,79 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
                     </section>
                   );
                 })}
+
+                {chapterNcertExamples.length > 0 && (
+                  <section className="p-5 sm:p-7">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-mono text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+                          NCERT Textbook Examples
+                        </div>
+                        <h3 className="mt-0.5 font-display text-lg font-bold text-zinc-950 dark:text-zinc-50">
+                          Solved Examples · Chapter {chapter.number}
+                        </h3>
+                      </div>
+                      {onOpenExamples && (
+                        <button
+                          type="button"
+                          onClick={onOpenExamples}
+                          className="no-print inline-flex items-center gap-1 text-xs font-medium text-zinc-800 underline underline-offset-4 hover:text-emerald-700 dark:text-zinc-200"
+                        >
+                          Open Interactive Examples View
+                          <ArrowRight className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="mt-4 space-y-3">
+                      {chapterNcertExamples.map((ex) => {
+                        const exKey = `book-${ex.id}`;
+                        const isSolHidden = Boolean(hiddenExampleSolutions[exKey]);
+                        return (
+                          <div
+                            key={ex.id}
+                            className="rounded-lg border border-zinc-200 bg-zinc-50/80 p-4 sm:p-5 dark:border-zinc-800 dark:bg-zinc-950/60"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                                {ex.number} · {ex.topic}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setHiddenExampleSolutions((prev) => ({
+                                    ...prev,
+                                    [exKey]: !prev[exKey],
+                                  }))
+                                }
+                                className="no-print text-[11px] font-medium text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
+                              >
+                                {isSolHidden ? 'Show Solution' : 'Practice Yourself'}
+                              </button>
+                            </div>
+                            <p
+                              className={`mt-2 ${readingTextClass} font-medium text-zinc-950 dark:text-zinc-100`}
+                            >
+                              <MathText text={ex.question} />
+                            </p>
+                            {!isSolHidden && (
+                              <div className="solution-math mt-3 space-y-2 border-t border-zinc-200/80 pt-3 text-sm leading-relaxed text-zinc-700 dark:border-zinc-800 dark:text-zinc-300">
+                                {ex.steps.map((step, sIdx) => (
+                                  <div key={sIdx}>
+                                    <MathText text={step} />
+                                  </div>
+                                ))}
+                                <div className="pt-1 font-medium text-emerald-800 dark:text-emerald-300">
+                                  Answer: <MathText text={ex.answer} />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
 
                 {chapter.formulas.length > 0 && (
                   <section className="p-5 sm:p-7">
@@ -475,7 +543,7 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
             </section>
           )}
 
-          {/* PAGES 3..N-1: EXACT NCERT TEXTBOOK EXERCISE QUESTION PAGES */}
+          {/* PAGES 3..N-1: EXERCISE QUESTION PAGES */}
           {chapter.exercises.map((ex, exIdx) => {
             const pageNum = exIdx + 2;
             if (!showPage(pageNum)) return null;
@@ -495,7 +563,7 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
                 <div className="p-5 sm:p-7">
                   <div className="flex flex-col gap-3 border-b border-zinc-200 pb-4 sm:flex-row sm:items-end sm:justify-between dark:border-zinc-800">
                     <div>
-                      <div className="font-mono text-xs font-semibold uppercase tracking-wider text-blue-600 dark:text-blue-400">
+                      <div className="font-mono text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                         NCERT Exercise {ex.label}
                       </div>
                       <h2 className="mt-0.5 font-display text-xl font-bold text-zinc-950 dark:text-zinc-50">
@@ -509,14 +577,13 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
                     <button
                       type="button"
                       onClick={() => onJumpToSolution(ex.id)}
-                      className="no-print inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-600 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-blue-500 dark:hover:text-white whitespace-nowrap shrink-0"
+                      className="no-print inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white whitespace-nowrap shrink-0"
                     >
                       Open All {ex.label} Solutions
                       <ArrowRight className="h-3.5 w-3.5" />
                     </button>
                   </div>
 
-                  {/* Pure Textbook Question List */}
                   <ol className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                     {ex.questions.map((q) => {
                       const isAnsVisible = Boolean(revealedBookAnswers[q.id]);
@@ -558,7 +625,7 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => onJumpToSolution(ex.id, q.id)}
-                                  className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 transition-colors hover:bg-blue-100 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-900/60"
+                                  className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-900 transition-colors hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700"
                                 >
                                   Step-by-Step Solution
                                   <ArrowRight className="h-3 w-3" />
@@ -638,7 +705,7 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
                     href={bookInfo.answersPdfUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="no-print inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
+                    className="no-print inline-flex items-center gap-1.5 text-xs font-medium text-zinc-800 underline underline-offset-4 hover:text-emerald-700 dark:text-zinc-200"
                   >
                     Official NCERT Answers PDF
                     <ExternalLink className="h-3.5 w-3.5" />
@@ -661,7 +728,7 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
                               type="button"
                               onClick={() => onJumpToSolution(ex.id, q.id)}
                               title={`Open full solution for Q${q.number}`}
-                              className="font-mono text-xs font-bold tabular-nums text-blue-600 hover:underline dark:text-blue-400 shrink-0"
+                              className="font-mono text-xs font-bold tabular-nums text-zinc-800 underline underline-offset-2 hover:text-emerald-700 dark:text-zinc-200 dark:hover:text-emerald-400 shrink-0"
                             >
                               {q.number}.
                             </button>
@@ -703,7 +770,7 @@ export const NcertBookReader: React.FC<NcertBookReaderProps> = ({
                   setSelectedPageIndex(Math.min(bookPages.length - 1, currentNumericPage + 1));
                   window.scrollTo({top: 0, behavior: 'smooth'});
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-blue-700 disabled:opacity-40"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white transition-colors hover:bg-zinc-800 disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-950"
               >
                 Next Book Page
                 <ChevronRight className="h-3.5 w-3.5" />

@@ -74,7 +74,7 @@ function renderBoldText(line: string): React.ReactNode {
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return (
-        <strong key={idx} className="font-semibold text-zinc-950 dark:text-zinc-50">
+        <strong key={idx} className="font-semibold text-stone-950 dark:text-stone-50">
           {part.slice(2, -2)}
         </strong>
       );

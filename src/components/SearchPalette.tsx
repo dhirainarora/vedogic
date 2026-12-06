@@ -1,7 +1,16 @@
-import {BookOpen, CornerDownLeft, FileText, GraduationCap, Search, X} from 'lucide-react';
+import {
+  BookOpen,
+  CornerDownLeft,
+  FileCheck2,
+  FileText,
+  GraduationCap,
+  Search,
+  X,
+} from 'lucide-react';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {getNcertExamplesForChapter} from '../data/ncertExamplesByClass';
 import {getTutorialsForChapter} from '../data/tutorialsByClass';
-import type {ChapterData, ClassLevel} from '../types/ncert';
+import type {ChapterData, ClassLevel, StudyTab} from '../types/ncert';
 import {MathText} from './MathText';
 
 interface SearchPaletteProps {
@@ -12,20 +21,20 @@ interface SearchPaletteProps {
   onNavigate: (
     classLevel: ClassLevel,
     chapterNumber: number,
-    tab: 'tutorials' | 'exercises' | 'concepts',
+    tab: StudyTab,
     exerciseId?: string,
   ) => void;
 }
 
 interface SearchResult {
   id: string;
-  kind: 'chapter' | 'concept' | 'question' | 'tutorial';
+  kind: 'chapter' | 'concept' | 'example' | 'question' | 'tutorial';
   classLevel: ClassLevel;
   chapterNumber: number;
   chapterTitle: string;
   subtitle: string;
   preview: string;
-  tab: 'tutorials' | 'exercises' | 'concepts';
+  tab: StudyTab;
   exerciseId?: string;
 }
 
@@ -116,6 +125,29 @@ export const SearchPalette: React.FC<SearchPaletteProps> = ({
           }
         }
 
+        const examples = getNcertExamplesForChapter(lvl, ch);
+        for (const exItem of examples) {
+          if (
+            exItem.number.toLowerCase().includes(q) ||
+            exItem.topic.toLowerCase().includes(q) ||
+            exItem.question.toLowerCase().includes(q) ||
+            exItem.keyTakeaway.toLowerCase().includes(q) ||
+            'example'.includes(q) ||
+            'solved example'.includes(q)
+          ) {
+            matches.push({
+              id: `ex-${lvl}-${ch.number}-${exItem.id}`,
+              kind: 'example',
+              classLevel: lvl,
+              chapterNumber: ch.number,
+              chapterTitle: ch.title,
+              subtitle: `Class ${lvl} · Ch. ${ch.number} · ${exItem.number} (Tutorial Example)`,
+              preview: exItem.question,
+              tab: 'tutorials',
+            });
+          }
+        }
+
         for (const c of ch.concepts) {
           if (
             c.title.toLowerCase().includes(q) ||
@@ -198,7 +230,7 @@ export const SearchPalette: React.FC<SearchPaletteProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-zinc-950/50 px-4 pt-16 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-stone-950/50 px-4 pt-16 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-label="Search NCERT Mathematics Classes 9 to 12"
@@ -206,28 +238,28 @@ export const SearchPalette: React.FC<SearchPaletteProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-2xl dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="flex items-center gap-3 border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
-          <Search className="h-4 w-4 text-zinc-400 shrink-0" />
+      <div className="w-full max-w-2xl overflow-hidden rounded-xl border border-stone-200 bg-white shadow-2xl dark:border-stone-800 dark:bg-stone-900">
+        <div className="flex items-center gap-3 border-b border-stone-200 px-4 py-3 dark:border-stone-800">
+          <Search className="h-4 w-4 text-stone-400 shrink-0" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search chapters, concepts, formulas, or exercises..."
-            className="w-full bg-transparent text-sm text-zinc-950 placeholder:text-zinc-400 focus:outline-none dark:text-zinc-100"
+            className="w-full bg-transparent text-sm text-stone-950 placeholder:text-stone-400 focus:outline-none dark:text-stone-100"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="Close search"
-            className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            className="rounded-md p-1 text-stone-400 hover:bg-stone-100 hover:text-stone-700 dark:hover:bg-stone-800 dark:hover:text-stone-200"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-b border-zinc-100 bg-zinc-50 px-4 py-2 dark:border-zinc-800 dark:bg-zinc-950/50">
+        <div className="flex items-center justify-between gap-2 border-b border-stone-100 bg-stone-50 px-4 py-2 dark:border-stone-800 dark:bg-stone-950/50">
           <div className="flex items-center gap-1 overflow-x-auto">
             {(['all', '9', '10', '11', '12'] as const).map((s) => (
               <button
@@ -236,22 +268,22 @@ export const SearchPalette: React.FC<SearchPaletteProps> = ({
                 onClick={() => setScope(s)}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                   scope === s
-                    ? 'bg-white text-zinc-950 shadow-2xs dark:bg-zinc-800 dark:text-zinc-50'
-                    : 'text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-100'
+                    ? 'bg-white text-stone-950 shadow-2xs dark:bg-stone-800 dark:text-stone-50'
+                    : 'text-stone-600 hover:text-stone-950 dark:text-stone-400 dark:hover:text-stone-100'
                 }`}
               >
                 {s === 'all' ? 'All Classes' : `Class ${s}`}
               </button>
             ))}
           </div>
-          <span className="hidden sm:inline font-mono text-[11px] text-zinc-400">
+          <span className="hidden sm:inline font-mono text-[11px] text-stone-400">
             ↑↓ navigate · ↵ open
           </span>
         </div>
 
-        <div className="max-h-[58vh] divide-y divide-zinc-100 overflow-y-auto dark:divide-zinc-800">
+        <div className="max-h-[58vh] divide-y divide-stone-100 overflow-y-auto dark:divide-stone-800">
           {results.length === 0 ? (
-            <div className="px-6 py-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
+            <div className="px-6 py-10 text-center text-sm text-stone-500 dark:text-stone-400">
               No chapters, concepts, or exercises match "{query}".
             </div>
           ) : (
@@ -268,13 +300,15 @@ export const SearchPalette: React.FC<SearchPaletteProps> = ({
                   }}
                   className={`flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors ${
                     isSelected
-                      ? 'bg-zinc-100/80 dark:bg-zinc-800/70'
-                      : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/40'
+                      ? 'bg-stone-100/80 dark:bg-stone-800/70'
+                      : 'hover:bg-stone-50 dark:hover:bg-stone-800/40'
                   }`}
                 >
-                  <div className="mt-0.5 text-blue-600 dark:text-blue-400 shrink-0">
+                  <div className="mt-0.5 text-stone-600 dark:text-stone-300 shrink-0">
                     {res.kind === 'tutorial' ? (
-                      <GraduationCap className="h-4 w-4" />
+                      <GraduationCap className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+                    ) : res.kind === 'example' ? (
+                      <FileCheck2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
                     ) : res.kind === 'concept' ? (
                       <BookOpen className="h-4 w-4" />
                     ) : (
@@ -282,18 +316,18 @@ export const SearchPalette: React.FC<SearchPaletteProps> = ({
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-medium text-blue-600 dark:text-blue-400">
+                    <div className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
                       {res.subtitle}
                     </div>
-                    <div className="mt-0.5 font-display text-sm font-semibold text-zinc-950 dark:text-zinc-100">
+                    <div className="mt-0.5 font-display text-sm font-semibold text-stone-950 dark:text-stone-100">
                       {res.chapterTitle}
                     </div>
-                    <div className="mt-1 line-clamp-2 text-xs text-zinc-600 dark:text-zinc-400">
+                    <div className="mt-1 line-clamp-2 text-xs text-stone-600 dark:text-stone-400">
                       <MathText text={res.preview} />
                     </div>
                   </div>
                   {isSelected && (
-                    <CornerDownLeft className="mt-1 h-3.5 w-3.5 text-zinc-400 shrink-0" />
+                    <CornerDownLeft className="mt-1 h-3.5 w-3.5 text-stone-400 shrink-0" />
                   )}
                 </button>
               );
